@@ -67,7 +67,7 @@ dialog{border:0;border-radius:16px;padding:18px;width:min(92%,380px);background:
  <div id="mout"></div>
 </div>
 
-<p class="mute" style="margin-top:22px;font-size:13px">StockLens is an AI research aid built from public web pages. It can be wrong or out of date and it is not investment advice. Check key numbers on NSE, BSE or company filings, and speak to a SEBI-registered adviser before you invest. Version 5.1. <a href="#" onclick="cfg();return false">AI key</a></p>
+<p class="mute" style="margin-top:22px;font-size:13px">StockLens is an AI research aid built from public web pages. It can be wrong or out of date and it is not investment advice. Check key numbers on NSE, BSE or company filings, and speak to a SEBI-registered adviser before you invest. Version 5.2. <a href="#" onclick="cfg();return false">AI key</a></p>
 <nav>
  <button class="on" data-v="studio"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg>Studio</button>
  <button data-v="compare"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h15l-4-4M20 16H5l4 4"/></svg>Compare</button>
@@ -149,7 +149,7 @@ function draw(){
  $('#out').innerHTML=
  '<div class="tabs noprint">'+[['Verdict','s-v'],['4 Pillars','s-p'],['Financials','s-f'],['News','s-n'],['Chat','s-c']].map(t=>'<button class="pill" onclick="goto_(\''+t[1]+'\')">'+t[0]+'</button>').join('')+'</div>'+
  '<p class="mute" style="margin-top:8px">Generated from public sources on '+e(new Date().toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric'}))+'</p>'+
- '<div class="row noprint" style="justify-content:flex-start;margin-top:12px;flex-wrap:wrap"><button class="btn" onclick="wl()">'+(inW?'✓ In watchlist':'+ Watchlist')+'</button><button class="btn" onclick="print()">Export PDF</button><button class="btn" onclick="dl(\'md\')">Notes</button><button class="btn" onclick="dl(\'json\')">Data</button></div>'+
+ '<div class="row noprint" style="justify-content:flex-start;margin-top:12px;flex-wrap:wrap"><button class="btn" onclick="wl()">'+(inW?'✓ In watchlist':'+ Watchlist')+'</button><button class="btn" onclick="pr()">Export PDF</button><button class="btn" onclick="dl(\'md\')">Notes</button><button class="btn" onclick="dl(\'json\')">Data</button></div>'+
  (FB?'<div class="card am"><b>Live web search was unavailable</b><p class="mute" style="margin-top:4px">This report comes from the AI’s memory after a limit or availability error. Verify every figure.</p></div>':'')+
  '<section class="card hero" id="s-v"><span class="badge">NSE / BSE</span><h2 style="font-size:30px;margin-top:12px;line-height:1.1">'+e(n)+'</h2><p class="mute">'+e([R.symbol,R.kind=='ipo'?'IPO':'Listed',R.sector].filter(Boolean).join(' · '))+'</p><div style="font-size:30px;font-weight:700;margin-top:8px">'+e(R.price||'')+'</div><p class="mute">'+e(R.as_of?'as of '+R.as_of:'')+'</p><div class="cap" style="margin-top:14px">StockLens read</div><div class="verdict '+vcol+'">'+e(lab||'No overall read')+'</div><p>'+e(rd.why||'')+'</p><div class="pg">'+pp+'</div></section>'+
  '<section class="card"><h2>What holds it up</h2>'+ul(rd.strengths)+'</section><section class="card"><h2>What could go wrong</h2>'+ul(rd.risks,'var(--w)')+'</section>'+
@@ -176,8 +176,10 @@ function lists(){const ks=Object.keys(K.saved).sort((a,b)=>K.saved[b].t-K.saved[
  $('#rec').innerHTML=ks.map(n=>'<button class="pill" style="margin:0 6px 6px 0" onclick="openR(this.dataset.n)" data-n="'+e(n)+'">'+e(n)+'</button>').join('')||'<span class="mute">Your reports appear here.</span>';
  $('#wl').innerHTML=w.map(n=>'<button class="pill" style="margin:0 6px 6px 0" onclick="'+(K.saved[n]?'openR(this.dataset.n)':'$(\'#q\').value=this.dataset.n;run()')+'" data-n="'+e(n)+'">'+e(n)+'</button>').join('')||'<span class="mute">Add a company from its report to keep it here.</span>'}
 function pack(){return{app:'StockLens',version:5,generated_at:new Date().toISOString(),name:CUR,fallback:FB,report:R,sources:SRC.map(s=>({title:s.title,url:safe(s.uri)})),conversation:chat}}
+function pr(){if(window.Android&&Android.print)Android.print();else print()}
 function dl(t){if(!R)return;const p=pack(),f='StockLens_'+(CUR||'report').toLowerCase().replace(/[^a-z0-9]+/g,'-')+(t=='json'?'.json':'.md');
  const body=t=='json'?JSON.stringify(p,null,2):'# StockLens research notes: '+CUR+'\n\nGenerated '+p.generated_at+(FB?' (live search unavailable, verify figures)':'')+'\n\n```json\n'+JSON.stringify(R,null,2)+'\n```\n\n## Sources\n'+p.sources.map(s=>'- '+s.title+' '+s.url).join('\n')+'\n\n## Conversation\n'+chat.map(m=>(m.r=='user'?'**Q:** ':'**A:** ')+m.t).join('\n\n')+'\n\nAI-assisted research, not investment advice. Verify against original filings.';
+ if(window.Android&&Android.save){Android.save(f,body);return}
  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([body],{type:'text/plain;charset=utf-8'}));a.download=f;document.body.appendChild(a);a.click();a.remove()}
 
 const AF='{"name":"","price":"","mcap":"","pe":null,"pb":null,"revenue_growth":"","profit_growth":"","roe":"","debt_equity":"","promoter":"","pledge":"","strengths":[""],"risks":[""]}';
