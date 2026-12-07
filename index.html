@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#16262B">
+<title>StockLens</title>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@600;800&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#F4F6F3;--card:#fff;--ink:#16262B;--mute:#5F7279;--line:#DCE3DE;--acc:#0F766E;--s:#1E8E5A;--a:#B87A0B;--w:#C2412D;--on:#fff}
+@media(prefers-color-scheme:dark){:root{--bg:#0E1A1D;--card:#162428;--ink:#E8F0EC;--mute:#93A6AC;--line:#25373C;--acc:#3CC4B5;--s:#43C688;--a:#E3B34A;--w:#F0806E;--on:#0E1A1D}}
+*{box-sizing:border-box;margin:0}
+html,body{background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,sans-serif}
+body{max-width:640px;margin:auto;padding:calc(12px + env(safe-area-inset-top,0px)) 14px calc(36px + env(safe-area-inset-bottom,0px))}
+h1,h2,.hd{font-family:'Bricolage Grotesque',system-ui,sans-serif;letter-spacing:-.01em}
+h2{font-size:17px}
+.row{display:flex;justify-content:space-between;align-items:center;gap:10px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;margin-top:12px}
+.mute{color:var(--mute);font-size:13px}
+input,textarea{width:100%;padding:12px;border-radius:12px;border:1px solid var(--line);background:var(--card);color:var(--ink);font:inherit}
+button{font:inherit;cursor:pointer}
+.go{padding:12px 16px;border:0;border-radius:12px;background:var(--acc);color:var(--on);font-weight:700;white-space:nowrap}
+.go:disabled{opacity:.6}
+.ghost{background:none;border:1px solid var(--line);color:var(--ink);border-radius:99px;padding:5px 12px;font-size:13px;margin:4px 6px 0 0;text-decoration:none;display:inline-block}
+.chip{font-size:12px;font-weight:700;padding:2px 10px;border-radius:99px;border:1.5px solid currentColor;white-space:nowrap}
+.l3{color:var(--s)}.l2{color:var(--a)}.l1{color:var(--w)}.l0{color:var(--mute)}
+.kv{display:flex;justify-content:space-between;gap:12px;padding:7px 0;border-bottom:1px solid var(--line);font-size:14px}
+.kv:last-child{border:0}.kv span{color:var(--mute)}
+.bar{height:7px;background:var(--line);border-radius:5px;overflow:hidden}.bar i{display:block;height:100%;background:var(--acc)}
+ul{padding-left:18px}li{margin:3px 0}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.hero{display:flex;gap:14px;align-items:center}
+.big{font-size:24px;font-weight:800;line-height:1.1}
+table{width:100%;border-collapse:collapse;font-size:14px}th,td{padding:7px 4px;text-align:right;border-bottom:1px solid var(--line)}th:first-child,td:first-child{text-align:left}th{color:var(--mute);font-weight:500}
+.msg{padding:9px 12px;border-radius:12px;margin:8px 0;max-width:92%}.me{background:var(--acc);color:var(--on);margin-left:auto}.ai{background:var(--bg);border:1px solid var(--line)}
+dialog{border:0;border-radius:16px;padding:18px;width:min(92%,380px);background:var(--card);color:var(--ink)}dialog::backdrop{background:#0008}
+a{color:var(--acc)}
+</style></head><body>
+<div class="row"><h1 style="font-size:24px">StockLens</h1><button class="ghost" onclick="cfg()">Settings</button></div>
+<p class="mute" style="margin:2px 0 12px">Type a company, stock symbol or IPO. You get the four pillars, the numbers, the news and a chat.</p>
+<div class="row"><input id="q" placeholder="e.g. Tata Motors, TCS, or an IPO name" onkeydown="if(event.key=='Enter')run()"><button class="go" id="go" onclick="run()">Analyse</button></div>
+<div id="rec"></div><div id="out"></div>
+<p class="mute" style="margin-top:22px">StockLens is an AI research aid built from web sources. It can be wrong or out of date, and it is not investment advice. Check key numbers on NSE, BSE or the company’s filings, and talk to a SEBI-registered adviser before you invest.</p>
+<dialog id="dlg"></dialog>
+<script>
+const $=s=>document.querySelector(s);
+const e=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let K={key:'',model:'gemini-3.5-flash',saved:{}};
+try{K={...K,...JSON.parse(localStorage.getItem('sl')||'{}')}}catch(x){}
+const store=()=>{try{localStorage.setItem('sl',JSON.stringify(K))}catch(x){}};
+let R=null,SRC=[],SUG='',chat=[];
+
+async function gem(contents,search){
+ if(!K.key)throw new Error('Add your free Gemini key in Settings first.');
+ const r=await fetch('https://generativelanguage.googleapis.com/v1beta/models/'+encodeURIComponent(K.model)+':generateContent',{method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':K.key},body:JSON.stringify({contents,tools:search?[{google_search:{}}]:undefined})});
+ const j=await r.json();
+ if(!r.ok)throw new Error((j.error&&j.error.message)||('Request failed ('+r.status+')'));
+ const c=(j.candidates||[])[0]||{},g=c.groundingMetadata||{};
+ return{text:((c.content&&c.content.parts)||[]).map(p=>p.text||'').join(''),src:(g.groundingChunks||[]).map(x=>x.web).filter(Boolean),sug:(g.searchEntryPoint&&g.searchEntryPoint.renderedContent)||''};
+}
+const SCHEMA='{"name":"","symbol":"","kind":"listed or ipo","sector":"","price":"","business":{"rating":"Strong|Average|Weak","summary":"","model":["3-5 short points on how it earns money"],"segments":[""]},"fin":{"rating":"Strong|Average|Weak","metrics":[{"k":"","v":""}],"years":[""],"revenue":[0],"profit":[0],"unit":"₹ crore","comment":""},"val":{"rating":"Cheap|Fair|Expensive","rows":[{"name":"","pe":0,"pb":0,"mcap":""}],"comment":""},"own":{"rating":"Strong|Average|Weak","promoter":0,"pledge":0,"fii":0,"dii":0,"people":["Name, role"],"flags":[""],"comment":""},"trend":{"labels":[""],"close":[0]},"news":[{"t":"","s":"","d":"","i":"why it matters"}],"read":{"label":"Looks attractive|Mixed|Looks risky","strengths":[""],"risks":[""],"why":""}}';
+async function run(){
+ const q=$('#q').value.trim();if(!q)return;
+ const b=$('#go');b.disabled=true;b.textContent='Researching…';
+ $('#out').innerHTML='<div class="card mute">Reading current sources. This takes 20 to 40 seconds.</div>';
+ try{
+  const p='Today is '+new Date().toDateString()+'. Research "'+q+'" on Indian markets (an NSE/BSE listed stock, or an IPO if it is one) using current web sources. Judge four pillars: 1) the business and how it makes money, 2) financial health, 3) valuation versus listed rivals, 4) who owns and runs it. Reply with ONLY one JSON object in exactly this shape, no markdown: '+SCHEMA+'. Rules: money in ₹; use null for anything you cannot verify and never invent numbers; years oldest to newest, up to 5 fiscal years; trend is the last 12 month-end closing prices; 4 to 6 latest news items; the first row of val.rows is the company itself, then 3 rivals; for an IPO use the price band and compare the implied valuation with rivals. Be even-handed about strengths and risks.';
+  const x=await gem([{role:'user',parts:[{text:p}]}],true);
+  const m=x.text.match(/\{[\s\S]*\}/);if(!m)throw new Error('The answer was not in the expected format. Try again.');
+  R=JSON.parse(m[0]);SRC=x.src;SUG=x.sug;chat=[];
+  K.saved[R.name||q]={R,SRC,t:Date.now()};const ks=Object.keys(K.saved);if(ks.length>8)delete K.saved[ks.sort((a,c)=>K.saved[a].t-K.saved[c].t)[0]];store();
+  draw();
+ }catch(err){$('#out').innerHTML='<div class="card l1">'+e(err.message)+'<div class="mute" style="margin-top:6px">Check your key and model in Settings, then try again.</div></div>'}
+ b.disabled=false;b.textContent='Analyse';
+}
+function open_(n){const s=K.saved[n];R=s.R;SRC=s.SRC||[];SUG='';chat=[];draw()}
+
+const lv=r=>({Strong:3,Cheap:3,Average:2,Fair:2,Weak:1,Expensive:1}[r]||0);
+const chip=r=>'<span class="chip l'+lv(r)+'">'+e(r||'No rating')+'</span>';
+const num=v=>v==null||v===''||isNaN(+v)?null:+v;
+const yoy=a=>{a=(a||[]).map(num);const n=a.length;return n>1&&a[n-1]!=null&&a[n-2]?(a[n-1]/a[n-2]-1)*100:null};
+const pc=v=>v==null?'n/a':(v>=0?'+':'')+v.toFixed(1)+'%';
+function bars(L,V,col){V=(V||[]).map(v=>+v||0);if(!V.length)return'';const mx=Math.max(...V,1),mn=Math.min(...V,0),sc=70/((mx-mn)||1),z=18+mx*sc,w=300/V.length;
+ return '<svg viewBox="0 0 300 116" width="100%" role="img">'+V.map((v,i)=>{const h=Math.max(Math.abs(v)*sc,1),y=v>=0?z-h:z;return '<rect x="'+(i*w+w*.2)+'" y="'+y+'" width="'+w*.6+'" height="'+h+'" rx="3" fill="'+(v>=0?col:'var(--w)')+'"/><text x="'+(i*w+w/2)+'" y="'+(y-3)+'" font-size="9" text-anchor="middle" fill="var(--ink)">'+Math.round(v).toLocaleString('en-IN')+'</text><text x="'+(i*w+w/2)+'" y="112" font-size="10" text-anchor="middle" fill="var(--mute)">'+e((L||[])[i]||'')+'</text>'}).join('')+'</svg>'}
+function line(L,V){V=(V||[]).map(num).filter(v=>v!=null);if(V.length<2)return'';const mx=Math.max(...V),mn=Math.min(...V),w=300/(V.length-1);
+ const p=V.map((v,i)=>(i*w)+','+(95-(v-mn)/((mx-mn)||1)*80)).join(' ');
+ return '<svg viewBox="0 0 300 116" width="100%" role="img"><polyline points="'+p+'" fill="none" stroke="var(--acc)" stroke-width="2.5" stroke-linejoin="round"/><text x="0" y="112" font-size="10" fill="var(--mute)">'+e((L||[])[0]||'')+'</text><text x="300" y="112" font-size="10" text-anchor="end" fill="var(--mute)">'+e((L||[]).slice(-1)[0]||'')+'</text><text x="0" y="10" font-size="10" fill="var(--mute)">High '+mx.toLocaleString('en-IN')+'</text></svg>'}
+const kv=(k,v)=>'<div class="kv"><span>'+e(k)+'</span><b>'+e(v)+'</b></div>';
+const meter=(k,v)=>{v=num(v);return v==null?'':'<div class="kv"><span>'+e(k)+'</span><b>'+v+'%</b></div><div class="bar"><i style="width:'+Math.min(v,100)+'%"></i></div>'};
+const list=a=>'<ul>'+(a||[]).filter(Boolean).map(x=>'<li>'+e(x)+'</li>').join('')+'</ul>';
+const pil=(t,r,body)=>'<section class="card"><div class="row"><h2>'+t+'</h2>'+chip(r)+'</div><div style="margin-top:8px">'+body+'</div></section>';
+
+function draw(){
+ const b=R.business||{},f=R.fin||{},v=R.val||{},o=R.own||{},rd=R.read||{},n=R.name||'';
+ const col={'Looks attractive':'var(--s)','Mixed':'var(--a)','Looks risky':'var(--w)'}[rd.label]||'var(--mute)';
+ const P=[['Business',b.rating],['Finances',f.rating],['Value',v.rating],['People',o.rating]];
+ const cols=P.map((p,i)=>{const h=16+lv(p[1])*20,c=['var(--mute)','var(--w)','var(--a)','var(--s)'][lv(p[1])];return '<rect x="'+(18+i*66)+'" y="'+(86-h)+'" width="34" height="'+h+'" rx="3" fill="'+c+'"/><text x="'+(35+i*66)+'" y="100" font-size="10" text-anchor="middle" fill="var(--mute)">'+p[0]+'</text>'}).join('');
+ const ry=yoy(f.revenue),py=yoy(f.profit),tr=(R.trend&&R.trend.close)||[],mom=tr.length>1&&num(tr[tr.length-2])?(tr[tr.length-1]/tr[tr.length-2]-1)*100:null;
+ const q=encodeURIComponent(n+' share');
+ $('#out').innerHTML=
+ '<div class="row" style="margin-top:14px"><div><h2 style="font-size:22px">'+e(n)+'</h2><div class="mute">'+e([R.symbol,R.kind=='ipo'?'IPO':'Listed',R.sector].filter(Boolean).join(', '))+'</div></div><div class="hd" style="font-size:18px;font-weight:800">'+e(R.price||'')+'</div></div>'+
+ '<section class="card hero"><svg viewBox="0 0 280 104" width="150" style="flex:none"><polygon points="8,34 140,6 272,34" fill="'+col+'"/><rect x="8" y="88" width="264" height="4" rx="2" fill="var(--line)"/>'+cols+'</svg><div><div class="big" style="color:'+col+'">'+e(rd.label||'No overall read')+'</div><p style="margin-top:4px;font-size:14px">'+e(rd.why||'')+'</p></div></section>'+
+ '<div class="card two"><div><b class="l3">Strengths</b>'+list(rd.strengths)+'</div><div><b class="l1">Risks</b>'+list(rd.risks)+'</div></div>'+
+ pil('1. The business',b.rating,'<p>'+e(b.summary||'')+'</p><b style="font-size:14px">How it makes money</b>'+list(b.model)+((b.segments||[]).length?'<p class="mute">Segments: '+e((b.segments||[]).join(', '))+'</p>':''))+
+ pil('2. Financial health',f.rating,'<div class="row" style="justify-content:flex-start;flex-wrap:wrap"><span class="chip l0">Revenue YoY '+pc(ry)+'</span><span class="chip l0">Profit YoY '+pc(py)+'</span></div><p class="mute" style="margin-top:8px">Revenue ('+e(f.unit||'')+')</p>'+bars(f.years,f.revenue,'var(--acc)')+'<p class="mute">Profit ('+e(f.unit||'')+')</p>'+bars(f.years,f.profit,'var(--s)')+(f.metrics||[]).map(m=>kv(m.k,m.v)).join('')+'<p style="margin-top:8px">'+e(f.comment||'')+'</p>')+
+ pil('3. Value against rivals',v.rating,'<table><tr><th></th><th>P/E</th><th>P/B</th><th>Mkt cap</th></tr>'+(v.rows||[]).map((r,i)=>'<tr style="'+(i?'':'font-weight:700')+'"><td>'+e(r.name)+'</td><td>'+e(num(r.pe)??'n/a')+'</td><td>'+e(num(r.pb)??'n/a')+'</td><td>'+e(r.mcap??'n/a')+'</td></tr>').join('')+'</table><p style="margin-top:8px">'+e(v.comment||'')+'</p>')+
+ pil('4. Owners and management',o.rating,meter('Promoters hold',o.promoter)+meter('Promoter shares pledged',o.pledge)+meter('Foreign investors',o.fii)+meter('Indian institutions',o.dii)+((o.people||[]).length?'<p style="margin-top:8px"><b style="font-size:14px">Who runs it</b></p>'+list(o.people):'')+((o.flags||[]).filter(Boolean).length?'<p><b class="l1" style="font-size:14px">Watch for</b></p>'+list(o.flags):'')+'<p style="margin-top:8px">'+e(o.comment||'')+'</p>')+
+ '<section class="card"><h2>Price, last 12 months</h2><p class="mute">Last month: '+pc(mom)+'. Company results come quarterly, so month-on-month applies to the price only.</p>'+line((R.trend||{}).labels,tr)+'</section>'+
+ '<section class="card"><h2>News that matters</h2>'+((R.news||[]).map(x=>'<div class="kv" style="display:block"><b>'+e(x.t)+'</b><div class="mute">'+e([x.s,x.d].filter(Boolean).join(', '))+'</div><div>'+e(x.i||'')+'</div></div>').join('')||'<p class="mute">No news found.</p>')+
+ '<p style="margin-top:8px">'+SRC.filter(s=>/^https?:/.test(s.uri||'')).slice(0,6).map(s=>'<a class="ghost" target="_blank" rel="noopener" href="'+e(s.uri)+'">'+e(s.title||'Source')+'</a>').join('')+'</p>'+(SUG?'<iframe sandbox srcdoc="'+e(SUG)+'" style="border:0;width:100%;height:48px;margin-top:6px"></iframe>':'')+'</section>'+
+ '<section class="card"><h2>Watch and read</h2><p><a class="ghost" target="_blank" rel="noopener" href="https://www.youtube.com/results?search_query='+q+'+analysis">YouTube: analysis</a><a class="ghost" target="_blank" rel="noopener" href="https://www.youtube.com/results?search_query='+q+'+quarterly+results">YouTube: results</a><a class="ghost" target="_blank" rel="noopener" href="https://news.google.com/search?q='+q+'">Google News</a></p></section>'+
+ '<section class="card"><h2>Ask about '+e(n)+'</h2><div id="chat"></div><div class="row" style="margin-top:8px"><input id="cq" placeholder="e.g. Why is the debt high?" onkeydown="if(event.key==\'Enter\')ask()"><button class="go" id="cb" onclick="ask()">Ask</button></div></section>';
+ recents();
+}
+async function ask(){
+ const t=$('#cq').value.trim();if(!t)return;$('#cq').value='';chat.push({r:'user',t});paint();
+ const b=$('#cb');b.disabled=true;
+ try{
+  const ctx='You are an even-handed research assistant for Indian markets. Here is the report on the company: '+JSON.stringify(R)+'. Answer questions briefly in plain language, search the web for anything current, say when you are unsure, and never promise returns.';
+  const x=await gem([{role:'user',parts:[{text:ctx}]},{role:'model',parts:[{text:'Understood.'}]}].concat(chat.map(m=>({role:m.r,parts:[{text:m.t}]}))),true);
+  chat.push({r:'model',t:x.text||'No answer came back.'});
+ }catch(err){chat.push({r:'model',t:err.message})}
+ b.disabled=false;paint();
+}
+function paint(){$('#chat').innerHTML=chat.map(m=>'<div class="msg '+(m.r=='user'?'me':'ai')+'">'+e(m.t.replace(/\*\*/g,'')).replace(/\n/g,'<br>')+'</div>').join('')}
+function recents(){$('#rec').innerHTML=Object.keys(K.saved).sort((a,b)=>K.saved[b].t-K.saved[a].t).map(n=>'<button class="ghost" onclick="open_(this.dataset.n)" data-n="'+e(n)+'">'+e(n)+'</button>').join('')}
+function cfg(){const d=$('#dlg');d.innerHTML='<h2>Settings</h2><p class="mute" style="margin:4px 0 8px">Get a free key at aistudio.google.com. It stays on this phone.</p><input id="k1" type="password" placeholder="Gemini API key" value="'+e(K.key)+'"><input id="k2" style="margin-top:8px" placeholder="Model" value="'+e(K.model)+'"><button class="go" style="width:100%;margin-top:12px" onclick="saveCfg()">Save</button>';d.showModal()}
+function saveCfg(){K.key=$('#k1').value.trim();K.model=$('#k2').value.trim()||'gemini-3.5-flash';store();$('#dlg').close()}
+recents();if(!K.key)cfg();
+</script></body></html>
