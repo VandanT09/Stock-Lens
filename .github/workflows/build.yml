@@ -1,0 +1,152 @@
+name: Build StockLens APK
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v3
+        with:
+          gradle-version: 8.7
+      - name: Create Android project
+        run: |
+          mkdir -p android/app/src/main/assets android/app/src/main/java/com/stocklens/app
+          cp index.html android/app/src/main/assets/index.html
+          cd android
+          mkdir -p app/src/main/res/mipmap-anydpi-v26 app/src/main/res/drawable app/src/main/res/values
+          cat > settings.gradle <<'EOF'
+          pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
+          dependencyResolutionManagement { repositories { google(); mavenCentral() } }
+          rootProject.name = "StockLens"
+          include ':app'
+          EOF
+          cat > build.gradle <<'EOF'
+          plugins {
+            id 'com.android.application' version '8.5.0' apply false
+            id 'org.jetbrains.kotlin.android' version '1.9.24' apply false
+          }
+          EOF
+          cat > app/build.gradle <<'EOF'
+          plugins { id 'com.android.application'; id 'org.jetbrains.kotlin.android' }
+          android {
+            namespace 'com.stocklens.app'
+            compileSdk 34
+            defaultConfig { applicationId 'com.stocklens.app'; minSdk 29; targetSdk 34; versionCode 1; versionName '1.0' }
+            compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+            kotlinOptions { jvmTarget = '17' }
+          }
+          EOF
+          cat > app/src/main/res/values/colors.xml <<'EOF'
+          <resources><color name="ic_bg">#0C121A</color></resources>
+          EOF
+          cat > app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml <<'EOF'
+          <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+            <background android:drawable="@color/ic_bg"/>
+            <foreground android:drawable="@drawable/ic_fg"/>
+            <monochrome android:drawable="@drawable/ic_fg"/>
+          </adaptive-icon>
+          EOF
+          cat > app/src/main/res/drawable/ic_fg.xml <<'EOF'
+          <vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+            <path android:fillColor="#2212B981" android:strokeColor="#12B981" android:strokeWidth="5" android:pathData="M30,50 A20,20 0 1,1 70,50 A20,20 0 1,1 30,50 Z"/>
+            <path android:strokeColor="#12B981" android:strokeWidth="7" android:strokeLineCap="round" android:pathData="M65,65 L80,80"/>
+            <path android:strokeColor="#F5A524" android:strokeWidth="3.5" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M39,57 L46,49 L52,54 L61,43 M54,43 L61,43 L61,50"/>
+          </vector>
+          EOF
+          cat > app/src/main/AndroidManifest.xml <<'EOF'
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+            <uses-permission android:name="android.permission.INTERNET"/>
+            <application android:label="StockLens" android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher" android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
+              <activity android:name=".MainActivity" android:exported="true" android:windowSoftInputMode="adjustResize" android:configChanges="orientation|screenSize|keyboardHidden">
+                <intent-filter>
+                  <action android:name="android.intent.action.MAIN"/>
+                  <category android:name="android.intent.category.LAUNCHER"/>
+                </intent-filter>
+              </activity>
+            </application>
+          </manifest>
+          EOF
+          cat > app/src/main/java/com/stocklens/app/MainActivity.kt <<'EOF'
+          package com.stocklens.app
+          import android.app.Activity
+          import android.content.ContentValues
+          import android.content.Intent
+          import android.graphics.Color
+          import android.os.Bundle
+          import android.os.Environment
+          import android.print.PrintAttributes
+          import android.print.PrintManager
+          import android.provider.MediaStore
+          import android.webkit.JavascriptInterface
+          import android.webkit.WebResourceRequest
+          import android.webkit.WebView
+          import android.webkit.WebViewClient
+          import android.widget.Toast
+          class MainActivity : Activity() {
+            lateinit var w: WebView
+            override fun onCreate(b: Bundle?) {
+              super.onCreate(b)
+              window.statusBarColor = Color.parseColor("#0C121A")
+              window.navigationBarColor = Color.parseColor("#0C121A")
+              w = WebView(this)
+              w.setBackgroundColor(Color.parseColor("#0C121A"))
+              setContentView(w)
+              w.settings.javaScriptEnabled = true
+              w.settings.domStorageEnabled = true
+              w.addJavascriptInterface(object {
+                @JavascriptInterface fun print() {
+                  runOnUiThread {
+                    val pm = getSystemService(PRINT_SERVICE) as PrintManager
+                    pm.print("StockLens report", w.createPrintDocumentAdapter("StockLens report"), PrintAttributes.Builder().build())
+                  }
+                }
+                @JavascriptInterface fun save(name: String, text: String) {
+                  runOnUiThread {
+                    try {
+                      val v = ContentValues()
+                      v.put(MediaStore.Downloads.DISPLAY_NAME, name)
+                      v.put(MediaStore.Downloads.MIME_TYPE, "text/plain")
+                      v.put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
+                      val u = contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, v)!!
+                      contentResolver.openOutputStream(u)!!.use { it.write(text.toByteArray()) }
+                      Toast.makeText(this@MainActivity, "Saved to Downloads: " + name, Toast.LENGTH_LONG).show()
+                    } catch (e: Exception) {
+                      Toast.makeText(this@MainActivity, "Could not save the file", Toast.LENGTH_LONG).show()
+                    }
+                  }
+                }
+              }, "Android")
+              w.webViewClient = object : WebViewClient() {
+                override fun shouldOverrideUrlLoading(v: WebView, r: WebResourceRequest): Boolean {
+                  val u = r.url
+                  if (u.scheme == "http" || u.scheme == "https") {
+                    startActivity(Intent(Intent.ACTION_VIEW, u))
+                    return true
+                  }
+                  return false
+                }
+              }
+              w.loadUrl("file:///android_asset/index.html")
+            }
+          }
+          EOF
+      - uses: actions/cache@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: debug-keystore-stocklens-v1
+      - name: Build
+        run: cd android && gradle assembleDebug --no-daemon
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: app-v${{ github.run_number }}
+          name: StockLens app v${{ github.run_number }}
+          files: android/app/build/outputs/apk/debug/app-debug.apk
