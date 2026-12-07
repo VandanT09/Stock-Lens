@@ -46,9 +46,14 @@ const e=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt
 let K={key:'',model:'gemini-3.5-flash',saved:{}};
 try{K={...K,...JSON.parse(localStorage.getItem('sl')||'{}')}}catch(x){}
 const store=()=>{try{localStorage.setItem('sl',JSON.stringify(K))}catch(x){}};
-let R=null,SRC=[],SUG='',chat=[];
+let R=null,SRC=[],SUG='',chat=[],FB=false;
 
 async function gem(contents,search){
+ try{return await gem1(contents,search)}catch(err){
+  if(search&&/quota|rate|exhaust|429/i.test(err.message)){const x=await gem1(contents,false);x.fallback=true;return x}
+  throw err}
+}
+async function gem1(contents,search){
  if(!K.key)throw new Error('Add your free Gemini key in Settings first.');
  const r=await fetch('https://generativelanguage.googleapis.com/v1beta/models/'+encodeURIComponent(K.model)+':generateContent',{method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':K.key},body:JSON.stringify({contents,tools:search?[{google_search:{}}]:undefined})});
  const j=await r.json();
@@ -65,13 +70,13 @@ async function run(){
   const p='Today is '+new Date().toDateString()+'. Research "'+q+'" on Indian markets (an NSE/BSE listed stock, or an IPO if it is one) using current web sources. Judge four pillars: 1) the business and how it makes money, 2) financial health, 3) valuation versus listed rivals, 4) who owns and runs it. Reply with ONLY one JSON object in exactly this shape, no markdown: '+SCHEMA+'. Rules: money in ₹; use null for anything you cannot verify and never invent numbers; years oldest to newest, up to 5 fiscal years; trend is the last 12 month-end closing prices; 4 to 6 latest news items; the first row of val.rows is the company itself, then 3 rivals; for an IPO use the price band and compare the implied valuation with rivals. Be even-handed about strengths and risks.';
   const x=await gem([{role:'user',parts:[{text:p}]}],true);
   const m=x.text.match(/\{[\s\S]*\}/);if(!m)throw new Error('The answer was not in the expected format. Try again.');
-  R=JSON.parse(m[0]);SRC=x.src;SUG=x.sug;chat=[];
-  K.saved[R.name||q]={R,SRC,t:Date.now()};const ks=Object.keys(K.saved);if(ks.length>8)delete K.saved[ks.sort((a,c)=>K.saved[a].t-K.saved[c].t)[0]];store();
+  R=JSON.parse(m[0]);SRC=x.src;SUG=x.sug;chat=[];FB=!!x.fallback;
+  K.saved[R.name||q]={R,SRC,fb:FB,t:Date.now()};const ks=Object.keys(K.saved);if(ks.length>8)delete K.saved[ks.sort((a,c)=>K.saved[a].t-K.saved[c].t)[0]];store();
   draw();
- }catch(err){$('#out').innerHTML='<div class="card l1">'+e(err.message)+'<div class="mute" style="margin-top:6px">Check your key and model in Settings, then try again.</div></div>'}
+ }catch(err){$('#out').innerHTML='<div class="card l1">'+e(err.message)+'<div class="mute" style="margin-top:6px">'+(/quota|rate|exhaust|429/i.test(err.message)?'Your free limit is used up. Wait a few minutes, or try the model gemini-3.5-flash-lite in Settings. Usage is at ai.dev/rate-limit.':'Check your key and model in Settings, then try again.')+'</div></div>'}
  b.disabled=false;b.textContent='Analyse';
 }
-function open_(n){const s=K.saved[n];R=s.R;SRC=s.SRC||[];SUG='';chat=[];draw()}
+function open_(n){const s=K.saved[n];R=s.R;SRC=s.SRC||[];SUG='';chat=[];FB=!!s.fb;draw()}
 
 const lv=r=>({Strong:3,Cheap:3,Average:2,Fair:2,Weak:1,Expensive:1}[r]||0);
 const chip=r=>'<span class="chip l'+lv(r)+'">'+e(r||'No rating')+'</span>';
@@ -95,7 +100,7 @@ function draw(){
  const cols=P.map((p,i)=>{const h=16+lv(p[1])*20,c=['var(--mute)','var(--w)','var(--a)','var(--s)'][lv(p[1])];return '<rect x="'+(18+i*66)+'" y="'+(86-h)+'" width="34" height="'+h+'" rx="3" fill="'+c+'"/><text x="'+(35+i*66)+'" y="100" font-size="10" text-anchor="middle" fill="var(--mute)">'+p[0]+'</text>'}).join('');
  const ry=yoy(f.revenue),py=yoy(f.profit),tr=(R.trend&&R.trend.close)||[],mom=tr.length>1&&num(tr[tr.length-2])?(tr[tr.length-1]/tr[tr.length-2]-1)*100:null;
  const q=encodeURIComponent(n+' share');
- $('#out').innerHTML=
+ $('#out').innerHTML=(FB?'<div class="card l2">Web search is over its free limit, so this report comes from the AI’s memory and may be out of date. Check the numbers before relying on them.</div>':'')+
  '<div class="row" style="margin-top:14px"><div><h2 style="font-size:22px">'+e(n)+'</h2><div class="mute">'+e([R.symbol,R.kind=='ipo'?'IPO':'Listed',R.sector].filter(Boolean).join(', '))+'</div></div><div class="hd" style="font-size:18px;font-weight:800">'+e(R.price||'')+'</div></div>'+
  '<section class="card hero"><svg viewBox="0 0 280 104" width="150" style="flex:none"><polygon points="8,34 140,6 272,34" fill="'+col+'"/><rect x="8" y="88" width="264" height="4" rx="2" fill="var(--line)"/>'+cols+'</svg><div><div class="big" style="color:'+col+'">'+e(rd.label||'No overall read')+'</div><p style="margin-top:4px;font-size:14px">'+e(rd.why||'')+'</p></div></section>'+
  '<div class="card two"><div><b class="l3">Strengths</b>'+list(rd.strengths)+'</div><div><b class="l1">Risks</b>'+list(rd.risks)+'</div></div>'+
