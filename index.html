@@ -48,19 +48,20 @@ try{K={...K,...JSON.parse(localStorage.getItem('sl')||'{}')}}catch(x){}
 const store=()=>{try{localStorage.setItem('sl',JSON.stringify(K))}catch(x){}};
 let R=null,SRC=[],SUG='',chat=[],FB=false;
 
-async function gem(contents,search){
- try{return await gem1(contents,search)}catch(err){
-  if(search&&/quota|rate|exhaust|429/i.test(err.message)){const x=await gem1(contents,false);x.fallback=true;return x}
+async function gem(contents,search,want){
+ try{return await gem1(contents,search,want)}catch(err){
+  if(search&&/quota|rate|exhaust|429/i.test(err.message)){const x=await gem1(contents,false,want);x.fallback=true;return x}
   throw err}
 }
-async function gem1(contents,search){
+async function gem1(contents,search,want){
  if(!K.key)throw new Error('Add your free Gemini key in Settings first.');
- const r=await fetch('https://generativelanguage.googleapis.com/v1beta/models/'+encodeURIComponent(K.model)+':generateContent',{method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':K.key},body:JSON.stringify({contents,tools:search?[{google_search:{}}]:undefined})});
+ const r=await fetch('https://generativelanguage.googleapis.com/v1beta/models/'+encodeURIComponent(K.model)+':generateContent',{method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':K.key},body:JSON.stringify({contents,tools:search?[{google_search:{}}]:undefined,generationConfig:want&&!search?{responseMimeType:'application/json'}:undefined})});
  const j=await r.json();
  if(!r.ok)throw new Error((j.error&&j.error.message)||('Request failed ('+r.status+')'));
  const c=(j.candidates||[])[0]||{},g=c.groundingMetadata||{};
- return{text:((c.content&&c.content.parts)||[]).map(p=>p.text||'').join(''),src:(g.groundingChunks||[]).map(x=>x.web).filter(Boolean),sug:(g.searchEntryPoint&&g.searchEntryPoint.renderedContent)||''};
+ return{finish:c.finishReason,block:j.promptFeedback&&j.promptFeedback.blockReason,text:((c.content&&c.content.parts)||[]).map(p=>p.text||'').join(''),src:(g.groundingChunks||[]).map(x=>x.web).filter(Boolean),sug:(g.searchEntryPoint&&g.searchEntryPoint.renderedContent)||''};
 }
+function parseJ(t){const m=(t||'').match(/\{[\s\S]*\}/);if(!m)return null;try{return JSON.parse(m[0])}catch(x){return null}}
 const SCHEMA='{"name":"","symbol":"","kind":"listed or ipo","sector":"","price":"","business":{"rating":"Strong|Average|Weak","summary":"","model":["3-5 short points on how it earns money"],"segments":[""]},"fin":{"rating":"Strong|Average|Weak","metrics":[{"k":"","v":""}],"years":[""],"revenue":[0],"profit":[0],"unit":"₹ crore","comment":""},"val":{"rating":"Cheap|Fair|Expensive","rows":[{"name":"","pe":0,"pb":0,"mcap":""}],"comment":""},"own":{"rating":"Strong|Average|Weak","promoter":0,"pledge":0,"fii":0,"dii":0,"people":["Name, role"],"flags":[""],"comment":""},"trend":{"labels":[""],"close":[0]},"news":[{"t":"","s":"","d":"","i":"why it matters"}],"read":{"label":"Looks attractive|Mixed|Looks risky","strengths":[""],"risks":[""],"why":""}}';
 async function run(){
  const q=$('#q').value.trim();if(!q)return;
@@ -68,9 +69,15 @@ async function run(){
  $('#out').innerHTML='<div class="card mute">Reading current sources. This takes 20 to 40 seconds.</div>';
  try{
   const p='Today is '+new Date().toDateString()+'. Research "'+q+'" on Indian markets (an NSE/BSE listed stock, or an IPO if it is one) using current web sources. Judge four pillars: 1) the business and how it makes money, 2) financial health, 3) valuation versus listed rivals, 4) who owns and runs it. Reply with ONLY one JSON object in exactly this shape, no markdown: '+SCHEMA+'. Rules: money in ₹; use null for anything you cannot verify and never invent numbers; years oldest to newest, up to 5 fiscal years; trend is the last 12 month-end closing prices; 4 to 6 latest news items; the first row of val.rows is the company itself, then 3 rivals; for an IPO use the price band and compare the implied valuation with rivals. Be even-handed about strengths and risks.';
-  const x=await gem([{role:'user',parts:[{text:p}]}],true);
-  const m=x.text.match(/\{[\s\S]*\}/);if(!m)throw new Error('The answer was not in the expected format. Try again.');
-  R=JSON.parse(m[0]);SRC=x.src;SUG=x.sug;chat=[];FB=!!x.fallback;
+  const x=await gem([{role:'user',parts:[{text:p}]}],true,true);
+  let obj=parseJ(x.text);
+  if(!obj){
+   if(!(x.text||'').trim())throw new Error('Gemini sent an empty answer ('+(x.block||x.finish||'no reason given')+'). Try again, or try another model in Settings.');
+   const y=await gem([{role:'user',parts:[{text:'Convert the research notes below into ONLY one JSON object in exactly this shape: '+SCHEMA+'. Use null for anything the notes do not state and never invent numbers.\n\nNOTES:\n'+x.text}]}],false,true);
+   obj=parseJ(y.text);
+  }
+  if(!obj)throw new Error('The answer was not in the expected format. Try again. It said: '+x.text.slice(0,160));
+  R=obj;SRC=x.src;SUG=x.sug;chat=[];FB=!!x.fallback;
   K.saved[R.name||q]={R,SRC,fb:FB,t:Date.now()};const ks=Object.keys(K.saved);if(ks.length>8)delete K.saved[ks.sort((a,c)=>K.saved[a].t-K.saved[c].t)[0]];store();
   draw();
  }catch(err){$('#out').innerHTML='<div class="card l1">'+e(err.message)+'<div class="mute" style="margin-top:6px">'+(/quota|rate|exhaust|429/i.test(err.message)?'Your free limit is used up. Wait a few minutes, or try the model gemini-3.5-flash-lite in Settings. Usage is at ai.dev/rate-limit.':'Check your key and model in Settings, then try again.')+'</div></div>'}
