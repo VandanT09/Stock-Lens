@@ -67,7 +67,7 @@ dialog{border:0;border-radius:16px;padding:18px;width:min(92%,380px);background:
  <div id="mout"></div>
 </div>
 
-<p class="mute" style="margin-top:22px;font-size:13px">StockLens is an AI research aid built from public web pages. It can be wrong or out of date and it is not investment advice. Check key numbers on NSE, BSE or company filings, and speak to a SEBI-registered adviser before you invest. Version 5.4. <a href="#" onclick="cfg();return false">AI key</a></p>
+<p class="mute" style="margin-top:22px;font-size:13px">StockLens is an AI research aid built from public web pages. It can be wrong or out of date and it is not investment advice. Check key numbers on NSE, BSE or company filings, and speak to a SEBI-registered adviser before you invest. Version 5.5. <a href="#" onclick="cfg();return false">AI key</a></p>
 <nav>
  <button class="on" data-v="studio"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg>Studio</button>
  <button data-v="compare"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h15l-4-4M20 16H5l4 4"/></svg>Compare</button>
@@ -77,7 +77,7 @@ dialog{border:0;border-radius:16px;padding:18px;width:min(92%,380px);background:
 <script>
 const $=s=>document.querySelector(s);
 const e=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-let K={key:'',model:'gemini-3.5-flash',saved:{},watch:[],market:null};
+let K={key:'',model:'gemini-3.5-flash-lite',saved:{},watch:[],market:null};
 try{K={...K,...JSON.parse(localStorage.getItem('sl')||'{}')}}catch(x){}
 const store=()=>{try{localStorage.setItem('sl',JSON.stringify(K))}catch(x){}};
 let R=null,SRC=[],chat=[],FB=false,CUR='';
@@ -92,11 +92,11 @@ async function gem(contents,search,want){
 async function gem1(contents,search,want,model){
  if(!K.key)throw Object.assign(new Error('Add your Gemini key first (the AI key link at the bottom).'),{status:401});
  const ac=new AbortController(),t=setTimeout(()=>ac.abort(),90000);let r,j;
- try{r=await fetch('https://generativelanguage.googleapis.com/v1beta/models/'+encodeURIComponent(model)+':generateContent',{method:'POST',signal:ac.signal,headers:{'Content-Type':'application/json','x-goog-api-key':K.key},body:JSON.stringify({contents,tools:search?[{google_search:{}}]:undefined,generationConfig:want?{maxOutputTokens:12000,...(!search?{responseMimeType:'application/json'}:{})}:undefined})});j=await r.json().catch(()=>({}))}
+ try{r=await fetch('https://generativelanguage.googleapis.com/v1beta/models/'+encodeURIComponent(model)+':generateContent',{method:'POST',signal:ac.signal,headers:{'Content-Type':'application/json','x-goog-api-key':K.key},body:JSON.stringify({contents,tools:search?[search==='url'?{url_context:{}}:{google_search:{}}]:undefined,generationConfig:want?{maxOutputTokens:12000,...(!search?{responseMimeType:'application/json'}:{})}:undefined})});j=await r.json().catch(()=>({}))}
  catch(x){throw x.name=='AbortError'?Object.assign(new Error('The request timed out after 90 seconds. Try again.'),{status:408}):x}finally{clearTimeout(t)}
  if(!r.ok)throw Object.assign(new Error((j.error&&j.error.message)||'Request failed ('+r.status+')'),{status:r.status});
  const c=(j.candidates||[])[0]||{},g=c.groundingMetadata||{};
- return{model,finish:c.finishReason,block:j.promptFeedback&&j.promptFeedback.blockReason,text:((c.content&&c.content.parts)||[]).map(p=>p.text||'').join(''),src:(g.groundingChunks||[]).map(x=>x.web).filter(w=>w&&w.uri)}}
+ return{model,finish:c.finishReason,block:j.promptFeedback&&j.promptFeedback.blockReason,text:((c.content&&c.content.parts)||[]).map(p=>p.text||'').join(''),ucm:((c.urlContextMetadata&&c.urlContextMetadata.urlMetadata)||[]).map(u=>(u.retrievedUrl||u.retrieved_url||'page').replace(/^https?:\/\/(www\.)?/,'').slice(0,34)+': '+String(u.urlRetrievalStatus||u.url_retrieval_status||'?').replace('URL_RETRIEVAL_STATUS_','')).join('\n'),src:(g.groundingChunks||[]).map(x=>x.web).filter(w=>w&&w.uri)}}
 function parseJ(t){t=String(t||'');let s=-1,d=0,q=false,es=false;for(let i=0;i<t.length;i++){const c=t[i];if(s<0){if(c=='{'){s=i;d=1}continue}if(q){if(es)es=false;else if(c=='\\')es=true;else if(c=='"')q=false;continue}if(c=='"')q=true;else if(c=='{')d++;else if(c=='}'&&--d==0){try{return JSON.parse(t.slice(s,i+1))}catch(x){return null}}}return null}
 async function ask1(prompt,shape){
  const P=t=>[{role:'user',parts:[{text:t}]}],empty=r=>!(r.text||'').trim(),ms=[K.model,...BACKUP].filter((m,i,a)=>m&&a.indexOf(m)==i),base=prompt.split('Return ONLY')[0];
@@ -201,10 +201,11 @@ function mdraw(){const m=K.market;if(!m)return;const o=m.o,mc={Cheerful:'g',Caut
  $('#mout').innerHTML=(m.fb?NOTE:'')+'<div class="card"><div class="cap">Mood · '+e(new Date(m.t).toLocaleString('en-IN',{day:'numeric',month:'short',hour:'numeric',minute:'2-digit'}))+'</div><div class="verdict '+mc+'" style="font-size:30px;text-transform:none">'+e(o.mood||'')+'</div><p>'+e(o.why||'')+'</p></div>'+(o.indices||[]).map(i=>'<div class="card"><div class="cap">'+e(i.n)+'</div><div style="font-size:26px;font-weight:700">'+e(i.v)+'</div><div class="'+(String(i.c).trim().startsWith('-')?'r':'g')+'">'+e(i.c)+'</div></div>').join('')+'<div class="card"><h2>Sectors that moved</h2>'+(o.sectors||[]).map(s=>'<div class="kv" style="display:block"><div class="row"><b>'+e(s.n)+'</b><span class="'+(String(s.c).trim().startsWith('-')?'r':'g')+'">'+e(s.c)+'</span></div><div class="mute">'+e(s.why)+'</div></div>').join('')+'</div><div class="card"><h2>Worth knowing this week</h2>'+ul(o.week)+'</div><p class="mute" style="margin-top:12px">Read by AI from public pages. Markets move after this is written, so check a live quote before acting.</p>'}
 
 function cfg(){const d=$('#dlg');d.innerHTML='<h2>AI key</h2><p class="mute" style="margin:6px 0 10px">Get a free Gemini key at aistudio.google.com. It stays in this browser only.</p><input id="k1" type="password" placeholder="Gemini API key" value="'+e(K.key)+'"><input id="k2" style="margin-top:8px" placeholder="Model" value="'+e(K.model)+'"><button class="go" style="width:100%;margin-top:12px" onclick="svc()">Save</button><button class="btn" style="width:100%;margin-top:8px" onclick="testAI()">Test connection</button><pre id="tr" class="mute" style="white-space:pre-wrap;margin-top:8px"></pre>';d.showModal()}
-async function testAI(){const o=$('#tr');K.key=$('#k1').value.trim();K.model=$('#k2').value.trim()||'gemini-3.5-flash';store();o.textContent='Testing…';let t='';
- for(const [lab,se] of [['Plain answer',false],['Live web search',true]]){try{const r=await gem1([{role:'user',parts:[{text:se?'What was the latest Nifty 50 closing level? One short line.':'Reply with the word OK.'}]}],se,false,K.model);t+=lab+': works. '+(r.text||'').slice(0,70).replace(/\s+/g,' ')+'\n';if(se){K.ns=0;store()}}catch(x){t+=lab+': failed ('+x.status+'). '+x.message.slice(0,150)+'\n';if(se&&x.status==429)mark()}}
+async function testAI(){const o=$('#tr');K.key=$('#k1').value.trim();K.model=$('#k2').value.trim()||'gemini-3.5-flash-lite';store();o.textContent='Testing…';let t='';
+ const U='https://news.google.com/rss/search?q=Nifty+50&hl=en-IN&gl=IN&ceid=IN:en',U2='https://www.google.com/finance/quote/TCS:NSE';
+ for(const [lab,se] of [['Plain answer',false],['Live web search',true],['Reading web pages','url']]){try{const r=await gem1([{role:'user',parts:[{text:se=='url'?'Read these two pages: '+U+' and '+U2+'. For each, say in one short line what you found.':se?'What was the latest Nifty 50 closing level? One short line.':'Reply with the word OK.'}]}],se,false,K.model);t+=lab+': works. '+(se=='url'?(r.ucm||'no page status returned')+'\n'+(r.text||'').slice(0,160).replace(/\s+/g,' '):(r.text||'').slice(0,70).replace(/\s+/g,' '))+'\n';if(se===true){K.ns=0;store()}}catch(x){t+=lab+': failed ('+x.status+'). '+x.message.slice(0,150)+'\n';if(se&&x.status==429)mark()}}
  o.textContent=t+'Model: '+K.model}
-function svc(){K.ns=0;K.key=$('#k1').value.trim();K.model=$('#k2').value.trim()||'gemini-3.5-flash';store();$('#dlg').close()}
+function svc(){K.ns=0;K.key=$('#k1').value.trim();K.model=$('#k2').value.trim()||'gemini-3.5-flash-lite';store();$('#dlg').close()}
 document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{document.querySelectorAll('nav button').forEach(x=>x.classList.toggle('on',x==b));document.querySelectorAll('.v').forEach(v=>v.classList.toggle('on',v.id=='v-'+b.dataset.v));scrollTo(0,0)});
 lists();mdraw();if(!K.key)cfg();
 </script></body></html>
