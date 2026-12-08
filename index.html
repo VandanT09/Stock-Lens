@@ -67,7 +67,7 @@ dialog{border:0;border-radius:16px;padding:18px;width:min(92%,380px);background:
  <div id="mout"></div>
 </div>
 
-<p class="mute" style="margin-top:22px;font-size:13px">StockLens is an AI research aid built from public web pages. It can be wrong or out of date and it is not investment advice. Check key numbers on NSE, BSE or company filings, and speak to a SEBI-registered adviser before you invest. Version 5.2. <a href="#" onclick="cfg();return false">AI key</a></p>
+<p class="mute" style="margin-top:22px;font-size:13px">StockLens is an AI research aid built from public web pages. It can be wrong or out of date and it is not investment advice. Check key numbers on NSE, BSE or company filings, and speak to a SEBI-registered adviser before you invest. Version 5.3. <a href="#" onclick="cfg();return false">AI key</a></p>
 <nav>
  <button class="on" data-v="studio"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg>Studio</button>
  <button data-v="compare"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h15l-4-4M20 16H5l4 4"/></svg>Compare</button>
@@ -98,14 +98,14 @@ async function gem1(contents,search,want,model){
  return{model,finish:c.finishReason,block:j.promptFeedback&&j.promptFeedback.blockReason,text:((c.content&&c.content.parts)||[]).map(p=>p.text||'').join(''),src:(g.groundingChunks||[]).map(x=>x.web).filter(w=>w&&w.uri)}}
 function parseJ(t){t=String(t||'');let s=-1,d=0,q=false,es=false;for(let i=0;i<t.length;i++){const c=t[i];if(s<0){if(c=='{'){s=i;d=1}continue}if(q){if(es)es=false;else if(c=='\\')es=true;else if(c=='"')q=false;continue}if(c=='"')q=true;else if(c=='{')d++;else if(c=='}'&&--d==0){try{return JSON.parse(t.slice(s,i+1))}catch(x){return null}}}return null}
 async function ask1(prompt,shape){
- const empty=r=>!(r.text||'').trim(),P=t=>[{role:'user',parts:[{text:t}]}];
- let x=await gem(P(prompt),true,true),o=parseJ(x.text);
- if(!o&&empty(x))x=await gem(P(prompt.split('Return ONLY')[0]+' Write detailed plain-text research notes with the key figures and where they came from.'),true);
- if(!o){
-  if(empty(x)){x=await gem(P(prompt),false,true);x.fallback=true;o=parseJ(x.text)}
-  else{const y=await gem(P('Convert these notes into ONLY one JSON object in exactly this shape: '+shape+'. Use null where the notes do not say; never invent numbers.\n\nNOTES:\n'+x.text),false,true);o=parseJ(y.text)}
- }
- if(!o)throw new Error('Gemini did not return a usable answer ('+(x.block||x.finish||'no reason')+'). Try again.');
+ const P=t=>[{role:'user',parts:[{text:t}]}],empty=r=>!(r.text||'').trim(),ms=[K.model,...BACKUP].filter((m,i,a)=>m&&a.indexOf(m)==i),base=prompt.split('Return ONLY')[0];
+ let x=null,o=null,why='no reason given';
+ for(const m of ms){try{const r=await gem1(P(base+' Write detailed plain-text research notes with every key figure, its period and where it came from. Say clearly when something could not be verified.'),true,false,m);if(!empty(r)){x=r;break}why=r.block||r.finish||why}catch(err){why=err.message;if(!retry(err))throw err}}
+ if(x){const fmt='Convert these research notes into ONLY one JSON object in exactly this shape: '+shape+'. Use null where the notes do not say and never invent numbers.\n\nNOTES:\n'+x.text;
+  for(const m of ms){try{const y=await gem1(P(fmt),false,true,m);o=parseJ(y.text);if(o)break;why=y.finish||why}catch(err){why=err.message;if(!retry(err))throw err}}}
+ if(!o){const mem='You have no internet access in this task. '+base.replace(/current web (search|sources)/gi,'your own knowledge')+' Answer only from what you reliably know, say clearly that it may be out of date, and use null for anything unsure. Return ONLY one JSON object in exactly this shape: '+shape+'.';
+  for(const m of ms){try{const y=await gem1(P(mem),false,true,m);o=parseJ(y.text);if(o){x={...y,fallback:true};break}why=y.finish||why}catch(err){why=err.message;if(!retry(err))throw err}}}
+ if(!o)throw new Error('Gemini did not return a usable answer ('+why+'). Try again in a minute, or change the model in the AI key box.');
  x.o=o;return x}
 const NOTE='<div class="card am"><b>Live web search was unavailable</b><p class="mute" style="margin-top:4px">This answer comes from the AI’s memory and may be out of date. Verify figures.</p></div>';
 const errT=x=>x.status==401||x.status==403?'Check your Gemini key.':x.status==429?'Gemini free limit reached. Limits are per Google project and reset around 1:30 pm India time. See aistudio.google.com/rate-limit.':x.status==404?'That model is not available to your key. Change it in the AI key box.':'Try again in a moment.';
