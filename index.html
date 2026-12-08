@@ -67,7 +67,7 @@ dialog{border:0;border-radius:16px;padding:18px;width:min(92%,380px);background:
  <div id="mout"></div>
 </div>
 
-<p class="mute" style="margin-top:22px;font-size:13px">StockLens is an AI research aid built from public web pages. It can be wrong or out of date and it is not investment advice. Check key numbers on NSE, BSE or company filings, and speak to a SEBI-registered adviser before you invest. Version 5.3. <a href="#" onclick="cfg();return false">AI key</a></p>
+<p class="mute" style="margin-top:22px;font-size:13px">StockLens is an AI research aid built from public web pages. It can be wrong or out of date and it is not investment advice. Check key numbers on NSE, BSE or company filings, and speak to a SEBI-registered adviser before you invest. Version 5.4. <a href="#" onclick="cfg();return false">AI key</a></p>
 <nav>
  <button class="on" data-v="studio"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg>Studio</button>
  <button data-v="compare"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h15l-4-4M20 16H5l4 4"/></svg>Compare</button>
@@ -83,10 +83,11 @@ const store=()=>{try{localStorage.setItem('sl',JSON.stringify(K))}catch(x){}};
 let R=null,SRC=[],chat=[],FB=false,CUR='';
 const BACKUP=['gemini-3.5-flash-lite','gemini-3.1-flash-lite'];
 const retry=x=>x.status===429||x.status>=500||x.status===404||/google_search|grounding|tool.{0,30}not supported/i.test(x.message||'');
+const nsOn=()=>K.ns&&Date.now()-K.ns<432e5,mark=()=>{K.ns=Date.now();store()};
 async function gem(contents,search,want){
- const ms=[K.model,...BACKUP].filter((m,i,a)=>m&&a.indexOf(m)==i);let last;
- for(const m of ms){try{return await gem1(contents,search,want,m)}catch(x){last=x;if(!retry(x))throw x}}
- if(search)for(const m of ms){try{const r=await gem1(contents,false,want,m);r.fallback=true;return r}catch(x){last=x;if(!retry(x))throw x}}
+ const ms=[K.model,...BACKUP].filter((m,i,a)=>m&&a.indexOf(m)==i),wanted=search;if(nsOn())search=false;let last;
+ for(const m of ms){try{const r=await gem1(contents,search,want,m);if(wanted&&!search)r.fallback=true;return r}catch(x){last=x;if(!retry(x))throw x}}
+ if(search)for(const m of ms){try{const r=await gem1(contents,false,want,m);r.fallback=true;mark();return r}catch(x){last=x;if(!retry(x))throw x}}
  throw last}
 async function gem1(contents,search,want,model){
  if(!K.key)throw Object.assign(new Error('Add your Gemini key first (the AI key link at the bottom).'),{status:401});
@@ -99,15 +100,15 @@ async function gem1(contents,search,want,model){
 function parseJ(t){t=String(t||'');let s=-1,d=0,q=false,es=false;for(let i=0;i<t.length;i++){const c=t[i];if(s<0){if(c=='{'){s=i;d=1}continue}if(q){if(es)es=false;else if(c=='\\')es=true;else if(c=='"')q=false;continue}if(c=='"')q=true;else if(c=='{')d++;else if(c=='}'&&--d==0){try{return JSON.parse(t.slice(s,i+1))}catch(x){return null}}}return null}
 async function ask1(prompt,shape){
  const P=t=>[{role:'user',parts:[{text:t}]}],empty=r=>!(r.text||'').trim(),ms=[K.model,...BACKUP].filter((m,i,a)=>m&&a.indexOf(m)==i),base=prompt.split('Return ONLY')[0];
- let x=null,o=null,why='no reason given';
- for(const m of ms){try{const r=await gem1(P(base+' Write detailed plain-text research notes with every key figure, its period and where it came from. Say clearly when something could not be verified.'),true,false,m);if(!empty(r)){x=r;break}why=r.block||r.finish||why}catch(err){why=err.message;if(!retry(err))throw err}}
+ let x=null,o=null,why='no reason given',s429=false;
+ if(!nsOn())for(const m of ms){try{const r=await gem1(P(base+' Write detailed plain-text research notes with every key figure, its period and where it came from. Say clearly when something could not be verified.'),true,false,m);if(!empty(r)){x=r;break}why=r.block||r.finish||why}catch(err){why=err.message;if(err.status==429)s429=true;if(!retry(err))throw err}}
  if(x){const fmt='Convert these research notes into ONLY one JSON object in exactly this shape: '+shape+'. Use null where the notes do not say and never invent numbers.\n\nNOTES:\n'+x.text;
   for(const m of ms){try{const y=await gem1(P(fmt),false,true,m);o=parseJ(y.text);if(o)break;why=y.finish||why}catch(err){why=err.message;if(!retry(err))throw err}}}
  if(!o){const mem='You have no internet access in this task. '+base.replace(/current web (search|sources)/gi,'your own knowledge')+' Answer only from what you reliably know, say clearly that it may be out of date, and use null for anything unsure. Return ONLY one JSON object in exactly this shape: '+shape+'.';
-  for(const m of ms){try{const y=await gem1(P(mem),false,true,m);o=parseJ(y.text);if(o){x={...y,fallback:true};break}why=y.finish||why}catch(err){why=err.message;if(!retry(err))throw err}}}
+  for(const m of ms){try{const y=await gem1(P(mem),false,true,m);o=parseJ(y.text);if(o){x={...y,fallback:true};if(s429)mark();break}why=y.finish||why}catch(err){why=err.message;if(!retry(err))throw err}}}
  if(!o)throw new Error('Gemini did not return a usable answer ('+why+'). Try again in a minute, or change the model in the AI key box.');
  x.o=o;return x}
-const NOTE='<div class="card am"><b>Live web search was unavailable</b><p class="mute" style="margin-top:4px">This answer comes from the AI’s memory and may be out of date. Verify figures.</p></div>';
+const NOTE='<div class="card am"><b>Live web search is not available with this key</b><p class="mute" style="margin-top:4px">Google does not include Search in the free plan for its newer Gemini models, so this answer comes from the AI’s memory and may be out of date. Verify every figure.</p></div>';
 const errT=x=>x.status==401||x.status==403?'Check your Gemini key.':x.status==429?'Gemini free limit reached. Limits are per Google project and reset around 1:30 pm India time. See aistudio.google.com/rate-limit.':x.status==404?'That model is not available to your key. Change it in the AI key box.':'Try again in a moment.';
 const showErr=(id,x)=>{$(id).innerHTML='<div class="card r"><b>Could not finish</b><p style="margin-top:6px;color:var(--ink)">'+e(x.message)+'</p><p class="mute" style="margin-top:6px">'+e(errT(x))+'</p></div>'};
 
@@ -150,7 +151,7 @@ function draw(){
  '<div class="tabs noprint">'+[['Verdict','s-v'],['4 Pillars','s-p'],['Financials','s-f'],['News','s-n'],['Chat','s-c']].map(t=>'<button class="pill" onclick="goto_(\''+t[1]+'\')">'+t[0]+'</button>').join('')+'</div>'+
  '<p class="mute" style="margin-top:8px">Generated from public sources on '+e(new Date().toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric'}))+'</p>'+
  '<div class="row noprint" style="justify-content:flex-start;margin-top:12px;flex-wrap:wrap"><button class="btn" onclick="wl()">'+(inW?'✓ In watchlist':'+ Watchlist')+'</button><button class="btn" onclick="pr()">Export PDF</button><button class="btn" onclick="dl(\'md\')">Notes</button><button class="btn" onclick="dl(\'json\')">Data</button></div>'+
- (FB?'<div class="card am"><b>Live web search was unavailable</b><p class="mute" style="margin-top:4px">This report comes from the AI’s memory after a limit or availability error. Verify every figure.</p></div>':'')+
+ (FB?NOTE:'')+
  '<section class="card hero" id="s-v"><span class="badge">NSE / BSE</span><h2 style="font-size:30px;margin-top:12px;line-height:1.1">'+e(n)+'</h2><p class="mute">'+e([R.symbol,R.kind=='ipo'?'IPO':'Listed',R.sector].filter(Boolean).join(' · '))+'</p><div style="font-size:30px;font-weight:700;margin-top:8px">'+e(R.price||'')+'</div><p class="mute">'+e(R.as_of?'as of '+R.as_of:'')+'</p><div class="cap" style="margin-top:14px">StockLens read</div><div class="verdict '+vcol+'">'+e(lab||'No overall read')+'</div><p>'+e(rd.why||'')+'</p><div class="pg">'+pp+'</div></section>'+
  '<section class="card"><h2>What holds it up</h2>'+ul(rd.strengths)+'</section><section class="card"><h2>What could go wrong</h2>'+ul(rd.risks,'var(--w)')+'</section>'+
  (s.thesis||s.quality?'<section class="card"><h2>Research summary</h2>'+tx('Overall thesis',s.thesis)+tx('Quality',s.quality)+tx('Who it may suit',s.fit)+'</section>':'')+
@@ -167,7 +168,7 @@ function draw(){
  lists()}
 async function ask(){const t=$('#cq').value.trim();if(!t)return;$('#cq').value='';chat.push({r:'user',t});sv();paint();const b=$('#cb');b.disabled=true;
  try{const ctx='You are a rigorous equity research analyst helping a human researcher. Baseline dossier: '+JSON.stringify(R)+'. Give detailed, structured answers with dates, units and assumptions. Use web search for anything current, separate sourced facts from interpretation, never invent figures or URLs, say what to check in filings. No personal investment advice and no promised returns.';
-  const x=await gem([{role:'user',parts:[{text:ctx}]},{role:'model',parts:[{text:'Understood.'}]}].concat(chat.map(m=>({role:m.r,parts:[{text:m.t}]}))),true);chat.push({r:'model',t:x.text||'No answer came back.'})}catch(x){chat.push({r:'model',t:x.message})}
+  const x=await gem([{role:'user',parts:[{text:ctx}]},{role:'model',parts:[{text:'Understood.'}]}].concat(chat.map(m=>({role:m.r,parts:[{text:m.t}]}))),true);chat.push({r:'model',t:(x.fallback?'(Answered without live web search, so it may be out of date.)\n\n':'')+(x.text||'No answer came back.')})}catch(x){chat.push({r:'model',t:x.message})}
  sv();b.disabled=false;paint()}
 const sv=()=>{if(K.saved[CUR]){K.saved[CUR].chat=chat.slice(-30);store()}};
 const paint=()=>{const c=$('#chat');if(c)c.innerHTML=chat.map(m=>'<div class="msg '+(m.r=='user'?'me':'ai')+'">'+e(m.t.replace(/\*\*/g,'')).replace(/\n/g,'<br>')+'</div>').join('')};
@@ -199,8 +200,11 @@ async function mkt(){const g=$('#mg');g.disabled=true;g.textContent='Refreshing�
 function mdraw(){const m=K.market;if(!m)return;const o=m.o,mc={Cheerful:'g',Cautious:'am',Nervous:'r'}[o.mood]||'';
  $('#mout').innerHTML=(m.fb?NOTE:'')+'<div class="card"><div class="cap">Mood · '+e(new Date(m.t).toLocaleString('en-IN',{day:'numeric',month:'short',hour:'numeric',minute:'2-digit'}))+'</div><div class="verdict '+mc+'" style="font-size:30px;text-transform:none">'+e(o.mood||'')+'</div><p>'+e(o.why||'')+'</p></div>'+(o.indices||[]).map(i=>'<div class="card"><div class="cap">'+e(i.n)+'</div><div style="font-size:26px;font-weight:700">'+e(i.v)+'</div><div class="'+(String(i.c).trim().startsWith('-')?'r':'g')+'">'+e(i.c)+'</div></div>').join('')+'<div class="card"><h2>Sectors that moved</h2>'+(o.sectors||[]).map(s=>'<div class="kv" style="display:block"><div class="row"><b>'+e(s.n)+'</b><span class="'+(String(s.c).trim().startsWith('-')?'r':'g')+'">'+e(s.c)+'</span></div><div class="mute">'+e(s.why)+'</div></div>').join('')+'</div><div class="card"><h2>Worth knowing this week</h2>'+ul(o.week)+'</div><p class="mute" style="margin-top:12px">Read by AI from public pages. Markets move after this is written, so check a live quote before acting.</p>'}
 
-function cfg(){const d=$('#dlg');d.innerHTML='<h2>AI key</h2><p class="mute" style="margin:6px 0 10px">Get a free Gemini key at aistudio.google.com. It stays in this browser only.</p><input id="k1" type="password" placeholder="Gemini API key" value="'+e(K.key)+'"><input id="k2" style="margin-top:8px" placeholder="Model" value="'+e(K.model)+'"><button class="go" style="width:100%;margin-top:12px" onclick="svc()">Save</button>';d.showModal()}
-function svc(){K.key=$('#k1').value.trim();K.model=$('#k2').value.trim()||'gemini-3.5-flash';store();$('#dlg').close()}
+function cfg(){const d=$('#dlg');d.innerHTML='<h2>AI key</h2><p class="mute" style="margin:6px 0 10px">Get a free Gemini key at aistudio.google.com. It stays in this browser only.</p><input id="k1" type="password" placeholder="Gemini API key" value="'+e(K.key)+'"><input id="k2" style="margin-top:8px" placeholder="Model" value="'+e(K.model)+'"><button class="go" style="width:100%;margin-top:12px" onclick="svc()">Save</button><button class="btn" style="width:100%;margin-top:8px" onclick="testAI()">Test connection</button><pre id="tr" class="mute" style="white-space:pre-wrap;margin-top:8px"></pre>';d.showModal()}
+async function testAI(){const o=$('#tr');K.key=$('#k1').value.trim();K.model=$('#k2').value.trim()||'gemini-3.5-flash';store();o.textContent='Testing…';let t='';
+ for(const [lab,se] of [['Plain answer',false],['Live web search',true]]){try{const r=await gem1([{role:'user',parts:[{text:se?'What was the latest Nifty 50 closing level? One short line.':'Reply with the word OK.'}]}],se,false,K.model);t+=lab+': works. '+(r.text||'').slice(0,70).replace(/\s+/g,' ')+'\n';if(se){K.ns=0;store()}}catch(x){t+=lab+': failed ('+x.status+'). '+x.message.slice(0,150)+'\n';if(se&&x.status==429)mark()}}
+ o.textContent=t+'Model: '+K.model}
+function svc(){K.ns=0;K.key=$('#k1').value.trim();K.model=$('#k2').value.trim()||'gemini-3.5-flash';store();$('#dlg').close()}
 document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{document.querySelectorAll('nav button').forEach(x=>x.classList.toggle('on',x==b));document.querySelectorAll('.v').forEach(v=>v.classList.toggle('on',v.id=='v-'+b.dataset.v));scrollTo(0,0)});
 lists();mdraw();if(!K.key)cfg();
 </script></body></html>
